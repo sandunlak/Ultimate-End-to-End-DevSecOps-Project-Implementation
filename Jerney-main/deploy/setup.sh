@@ -1,7 +1,6 @@
 #!/bin/bash
 # ============================================
-# Jerney Blog Platform - EC2 Setup Script
-# Run this script on a fresh Ubuntu EC2 instance
+# Jerney Blog Platform - Updated EC2 Setup Script
 # ============================================
 
 set -e
@@ -33,11 +32,17 @@ sudo apt install -y nginx
 echo "📦 Installing PM2..."
 sudo npm install -g pm2
 
-# --- Configure PostgreSQL ---
+# --- Configure PostgreSQL (Safe to re-run) ---
 echo "🗄️  Configuring PostgreSQL..."
 sudo -u postgres psql <<EOF
-CREATE USER jerney_user WITH PASSWORD 'jerney_pass_2026';
-CREATE DATABASE jerney_db OWNER jerney_user;
+DO \$\$
+BEGIN
+   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'jerney_user') THEN
+      CREATE USER jerney_user WITH PASSWORD 'jerney_pass_2026';
+   END IF;
+END
+\$\$;
+SELECT 'CREATE DATABASE jerney_db OWNER jerney_user' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'jerney_db')\gexec
 GRANT ALL PRIVILEGES ON DATABASE jerney_db TO jerney_user;
 \c jerney_db
 GRANT ALL ON SCHEMA public TO jerney_user;
@@ -50,8 +55,8 @@ echo "📁 Setting up project..."
 sudo mkdir -p /var/www/jerney
 sudo chown -R $USER:$USER /var/www/jerney
 
-# Copy project files (assumes you've transferred them to ~/Jerney)
-cp -r ~/Jerney/* /var/www/jerney/
+# Copy project files from your cloned GitHub repository
+cp -r ~/Ultimate-End-to-End-DevSecOps-Project-Implementation/Jerney-main/* /var/www/jerney/
 
 # --- Install backend dependencies ---
 echo "📦 Installing backend dependencies..."
@@ -76,6 +81,7 @@ sudo systemctl enable nginx
 # --- Start backend with PM2 ---
 echo "🚀 Starting backend with PM2..."
 cd /var/www/jerney/backend
+pm2 delete jerney-backend 2>/dev/null || true
 pm2 start src/index.js --name jerney-backend
 pm2 save
 pm2 startup systemd -u $USER --hp /home/$USER | tail -1 | sudo bash
